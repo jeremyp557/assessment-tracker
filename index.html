@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assessment Tracker</title>
+  <meta property="og:title" content="Assessment Tracker">
+  <meta property="og:type" content="website">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- Password gate -->
+<div id="gate">
+  <div id="gate-box">
+    <div id="gate-icon">🔒</div>
+    <div id="gate-title">Assessment Tracker</div>
+    <div id="gate-sub">Enter your password to continue</div>
+    <input id="gate-input" type="password" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')checkPassword()">
+    <button id="gate-btn" onclick="checkPassword()">Unlock</button>
+    <div id="gate-error"></div>
+  </div>
+</div>
+
+
+
+<div id="redeem-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99998;align-items:center;justify-content:center;padding:24px">
+  <div style="background:var(--modal-bg);border-radius:24px;padding:32px 24px;max-width:340px;width:100%;text-align:center;box-shadow:var(--modal-shadow)">
+    <div style="font-size:48px;margin-bottom:12px">💰</div>
+    <div style="font-family:'Fraunces',serif;font-size:24px;font-weight:900;color:var(--text-primary);margin-bottom:6px">Ready to cash out?</div>
+    <div id="redeem-amount" style="font-size:36px;font-weight:900;color:#F59E0B;font-family:'Fraunces',serif;margin:16px 0"></div>
+    <div style="font-size:13px;color:var(--text-muted);margin-bottom:24px">This will reset all step progress for a fresh start next term.</div>
+    <button onclick="confirmRedeem()" style="width:100%;min-height:52px;border-radius:14px;border:none;background:linear-gradient(135deg,#F59E0B,#EF4444);color:#fff;font-size:16px;font-weight:800;cursor:pointer;font-family:'DM Sans',sans-serif;margin-bottom:10px">✅ Redeem &amp; Reset</button>
+    <button onclick="closeRedeem()" style="width:100%;min-height:52px;border-radius:14px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:15px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">Not yet</button>
+  </div>
+</div>
+<canvas id="confetti-canvas"></canvas>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="edit-overlay" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" onclick="closeEditIfOverlay(event)">
+  <div id="edit-modal">
+    <h3 id="edit-modal-title">✎ Edit Assessment</h3>
+    <input type="hidden" id="edit-id">
+    <div class="edit-field"><label class="edit-label" for="edit-title">Title</label><input class="edit-input" id="edit-title" type="text" autocomplete="off"></div>
+    <div class="edit-field"><label class="edit-label" for="edit-subject">Subject</label><input class="edit-input" id="edit-subject" type="text" autocomplete="off"></div>
+    <div style="display:flex;gap:10px">
+      <div class="edit-field" style="flex:1"><label class="edit-label" for="edit-type">Type</label>
+        <select class="edit-input" id="edit-type"><option>Test</option><option>Exam</option><option>Essay</option><option>Assignment</option><option>Project</option><option>Oral</option><option>Performance</option><option>Investigation</option><option>Folio</option><option>Task Proposal</option><option>Other</option></select>
+      </div>
+      <div class="edit-field" style="flex:1"><label class="edit-label" for="edit-date">Due Date</label><input class="edit-input" id="edit-date" type="date"></div>
+    </div>
+    <div class="edit-field"><label class="edit-label" for="edit-weight">Assessment Weight</label>
+      <select class="edit-input" id="edit-weight"><option value="">Not set</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option><option value="20">20%</option><option value="25">25%</option><option value="30">30%</option><option value="35">35%</option><option value="40">40%</option><option value="45">45%</option><option value="50">50%</option><option value="55">55%</option><option value="60">60%</option><option value="65">65%</option><option value="70">70%</option><option value="75">75%</option><option value="80">80%</option><option value="85">85%</option><option value="90">90%</option><option value="95">95%</option><option value="100">100%</option></select>
+    </div>
+    <div style="font-size:12px;color:var(--warn-text);text-align:center;padding:8px 0;display:none" id="edit-readonly-note">👁 View only mode — no changes can be made</div>
+    <div class="edit-actions" id="edit-actions-row">
+      <button class="edit-save" id="edit-save-btn" onclick="saveEdit()">Update</button>
+      <button class="edit-cancel" onclick="closeEdit()">Cancel</button>
+    </div>
+    <button class="dismiss-btn" onclick="dismissItem()">Mark as Not Required</button>
+    <div class="edit-status" id="edit-status" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<div id="header" role="banner">
+  <div class="inner">
+    <div class="header-top">
+      <div class="header-left">
+        <div class="header-title">Assessment Tracker</div>
+        <div class="header-sub" id="upcoming-count">Loading...</div>
+      </div>
+      <div class="header-right">
+        <button id="theme-toggle" onclick="cycleTheme()" aria-label="Toggle theme">🌙</button>
+        <div class="streak-badge" id="earnings-badge" onclick="showRedeem()" style="cursor:pointer;border:1.5px solid rgba(255,255,255,0.2)" aria-label="View earnings">
+          <span aria-hidden="true" style="font-size:18px">💰</span>
+          <div><div class="streak-num" id="earnings-num">$0.00</div><div class="streak-label">EARNED</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="view-toggle" role="tablist" aria-label="Switch view" style="margin-top:10px">
+      <button class="view-btn active" id="btn-tracker" onclick="switchView('tracker')" role="tab" aria-selected="true">📋 Tracker</button>
+      <button class="view-btn" id="btn-results" onclick="switchView('results')" role="tab" aria-selected="false">📊 Results</button>
+        <button class="view-btn" id="btn-config" onclick="switchView('config')" id="view-config" role="tab" aria-selected="false">⚙️ Config</button>
+    </div>
+    <div id="week-strip-section"><div class="week-label">Next 14 Days</div>
+    <div class="week-strip" id="week-strip" role="list"></div>
+    <div class="stats-row" id="stats-row"></div>
+    <button class="focus-toggle on" id="focus-toggle" onclick="toggleFocus()" aria-pressed="true">
+      <span aria-hidden="true" id="focus-icon">🎯</span><span id="focus-label">Focus Mode ON — showing what matters most</span>
+    </button>
+  </div>
+
+<main id="body">
+<div id="tracker-view">
+  <div id="setup-section"></div>
+  <div id="error-section" role="alert"></div>
+  </div><!-- /stats-section -->
+  <div id="focus-section"><div id="focus-banner" aria-live="polite"></div>
+  </div><!-- /focus-section -->
+  <div id="controls-section"><div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+    <button class="add-btn" id="add-btn" onclick="toggleForm()" aria-expanded="false">＋ Add Assessment</button>
+    <button class="reload-btn" id="sync-btn" onclick="reloadSheet()">↻ Sync</button>
+  </div>
+  <div id="add-form-wrap" style="display:none">
+    <div class="add-form">
+      <h3>✏️ Add Assessment</h3>
+      <label class="edit-label" for="f-title" style="display:block;margin-bottom:5px">Title</label>
+      <input class="form-input" id="f-title" type="text" placeholder="e.g. Biology Exam" autocomplete="off" style="margin-bottom:10px">
+      <div class="form-row">
+        <div style="flex:1"><label class="edit-label" for="f-subject" style="display:block;margin-bottom:5px">Subject</label><input class="form-input" id="f-subject" type="text" placeholder="e.g. Science" autocomplete="off"></div>
+        <div style="flex:1"><label class="edit-label" for="f-type" style="display:block;margin-bottom:5px">Type</label>
+          <select class="form-input" id="f-type"><option>Test</option><option>Exam</option><option>Essay</option><option>Assignment</option><option>Project</option><option>Oral</option><option>Performance</option><option>Investigation</option><option>Folio</option><option>Task Proposal</option><option>Other</option></select>
+        </div>
+      </div>
+      <label class="edit-label" for="f-date" style="display:block;margin-bottom:5px">Due Date</label>
+      <input class="form-input" id="f-date" type="date" style="margin-bottom:12px">
+      <div class="form-row"><button class="form-submit" onclick="submitForm()">Add</button><button class="form-cancel" onclick="toggleForm()">Cancel</button></div>
+    </div>
+  </div>
+  </div><!-- /controls-section -->
+  <div id="filters-section" style="padding:0 16px 8px">
+  <div class="filter-scroll" id="filter-time" role="group" aria-label="Filter by time" style="margin-bottom:10px"></div>
+  <div style="display:flex;gap:10px">
+    <div style="flex:1">
+      <div style="font-size:10px;font-weight:700;color:var(--text-faint);letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px">Term</div>
+      <select id="filter-term" onchange="setTerm(this.value)" class="filter-select" aria-label="Filter by term"></select>
+    </div>
+    <div style="flex:1">
+      <div style="font-size:10px;font-weight:700;color:var(--text-faint);letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px">Subject</div>
+      <select id="filter-subj" onchange="setSub(this.value)" class="filter-select" aria-label="Filter by subject"></select>
+    </div>
+  </div>
+  </div><!-- /filters-section -->
+  <div id="cards-section"><div class="result-count" id="result-count" aria-live="polite"></div>
+  <div class="cards-list" id="cards-list" role="list"></div>
+  </div><!-- /cards-section -->
+</div><!-- /tracker-view -->
+
+</main>
+
+<div id="results-view" style="max-width:1280px;margin:0 auto;padding:16px 16px 0;display:none">
+  <div id="results-summary-row" class="results-summary"></div>
+  <div id="results-cards"></div>
+</div>
+
+
+<div id="config-view" style="display:none;max-width:600px;margin:0 auto;padding:16px 16px 0">
+  <div id="config-gate-wrap" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px">
+    <div class="config-gate-box">
+      <div style="font-size:32px;margin-bottom:10px">⚙️</div>
+      <div style="font-family:'Fraunces',serif;font-size:18px;font-weight:900;color:var(--text-primary);margin-bottom:6px">Config</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:18px">Enter password to view settings</div>
+      <input id="config-pin-input" type="password" placeholder="Password" style="width:100%;padding:0 14px;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg3);color:var(--text-primary);font-size:16px;text-align:center;outline:none;font-family:'DM Sans',sans-serif;margin-bottom:10px" onkeydown="if(event.key==='Enter')checkConfigPin()"/>
+      <button onclick="checkConfigPin()" style="width:100%;min-height:44px;border-radius:12px;border:none;background:linear-gradient(135deg,#2355C3,#4F9CF9);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif">Unlock</button>
+      <button onclick="switchView('tracker')" style="width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;margin-top:8px">Cancel</button>
+      <div id="config-pin-error" style="font-size:12px;color:var(--dismiss-text);margin-top:8px;min-height:16px"></div>
+    </div>
+  </div>
+  <div id="config-content" style="display:none">
+    <div class="config-section">
+      <div class="config-section-title">Grade Thresholds</div>
+      <div class="config-row"><span class="config-label">A minimum %</span><input class="config-input" type="number" id="cfg-grade-a" min="0" max="100" value="80" onchange="saveConfigVal('grade_a',this.value)"/></div>
+      <div class="config-row"><span class="config-label">B minimum %</span><input class="config-input" type="number" id="cfg-grade-b" min="0" max="100" value="65" onchange="saveConfigVal('grade_b',this.value)"/></div>
+      <div class="config-row"><span class="config-label">C minimum %</span><input class="config-input" type="number" id="cfg-grade-c" min="0" max="100" value="50" onchange="saveConfigVal('grade_c',this.value)"/></div>
+      <div class="config-row"><span class="config-label">D minimum %</span><input class="config-input" type="number" id="cfg-grade-d" min="0" max="100" value="35" onchange="saveConfigVal('grade_d',this.value)"/></div>
+      <div style="font-size:11px;color:var(--text-faint);padding:6px 0">E = below D minimum</div>
+    </div>
+    <div class="config-section">
+      <div class="config-section-title">Cash Rewards</div>
+      <div class="config-row"><span class="config-label">A grade ($)</span><input class="config-input" type="number" id="cfg-cash-a" min="0" step="5" value="50" onchange="saveConfigVal('cash_a',this.value)"/></div>
+      <div class="config-row"><span class="config-label">B grade ($)</span><input class="config-input" type="number" id="cfg-cash-b" min="0" step="5" value="20" onchange="saveConfigVal('cash_b',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Per step ($)</span><input class="config-input" type="number" id="cfg-cash-step" min="0" step="0.05" value="0.25" onchange="saveConfigVal('cash_step',this.value)"/></div>
+    </div>
+    <div class="config-section">
+      <div class="config-section-title">Prep Lead Times (days)</div>
+      <div class="config-row"><span class="config-label">Exam / Test</span><input class="config-input" type="number" id="cfg-prep-exam" min="1" value="7" onchange="saveConfigVal('prep_exam',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Essay / Folio</span><input class="config-input" type="number" id="cfg-prep-essay" min="1" value="10" onchange="saveConfigVal('prep_essay',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Assignment</span><input class="config-input" type="number" id="cfg-prep-assign" min="1" value="10" onchange="saveConfigVal('prep_assign',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Project / Investigation</span><input class="config-input" type="number" id="cfg-prep-project" min="1" value="14" onchange="saveConfigVal('prep_project',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Oral / Performance</span><input class="config-input" type="number" id="cfg-prep-oral" min="1" value="7" onchange="saveConfigVal('prep_oral',this.value)"/></div>
+      <div class="config-row"><span class="config-label">Task Proposal</span><input class="config-input" type="number" id="cfg-prep-task" min="1" value="5" onchange="saveConfigVal('prep_task',this.value)"/></div>
+    </div>
+    <div class="config-section">
+      <div class="config-section-title">School</div>
+      <div class="config-row"><span class="config-label">School</span><span class="config-value">Brisbane Girls Grammar</span></div>
+      <div class="config-row"><span class="config-label">Term 1</span><span class="config-value">27 Jan – 20 Apr 2026</span></div>
+      <div class="config-row"><span class="config-label">Term 2</span><span class="config-value">21 Apr – 13 Jul 2026</span></div>
+      <div class="config-row"><span class="config-label">Term 3</span><span class="config-value">14 Jul – 5 Oct 2026</span></div>
+      <div class="config-row"><span class="config-label">Term 4</span><span class="config-value">6 Oct – 27 Nov 2026</span></div>
+    </div>
+    <div id="config-save-status" style="text-align:center;font-size:12px;color:var(--success-text);min-height:18px;margin-top:8px"></div>
+  </div>
+</div>
+
+<!-- Auth: runs inline so the password gate hides instantly on valid session -->
+<script>
+const PASSWORD_HASH="1b66e6f0f71f051684a5928c2aa5c184ee487c466b518d63a42e4a9833dfafd7";
+const READONLY_HASH="b412afcc00967650c9e51efd8cdc35ae59d3d6c30234331b7bf75b382d982ee9";
+let readOnlyMode=false;
+async function sha256(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join("");}
+async function checkPassword(){
+  const hash=await sha256(document.getElementById("gate-input").value);
+  if(hash===PASSWORD_HASH){
+    localStorage.setItem("auth-v1",JSON.stringify({hash,expires:Date.now()+30*24*60*60*1000}));
+    document.getElementById("gate").style.display="none";
+    applyReadOnly(false);
+  }else if(hash===READONLY_HASH){
+    // Read-only teacher access — no session saved, valid for this visit only
+    document.getElementById("gate").style.display="none";
+    applyReadOnly(true);
+  }else{
+    const e=document.getElementById("gate-error");
+    e.textContent="Incorrect password — try again";
+    document.getElementById("gate-input").value="";
+    document.getElementById("gate-input").focus();
+    setTimeout(()=>e.textContent="",3000);
+  }
+}
+
+function applyReadOnly(ro){
+  readOnlyMode=ro;
+  if(ro){
+    document.body.classList.add("read-only");
+    const b=document.getElementById("readonly-badge");if(b)b.style.display="inline";
+  }else{
+    document.body.classList.remove("read-only");
+    const b=document.getElementById("readonly-badge");if(b)b.style.display="none";
+  }
+}
+(function(){
+  const s=JSON.parse(localStorage.getItem("auth-v1")||"null");
+  if(s&&s.hash===PASSWORD_HASH&&s.expires>Date.now()){
+    document.getElementById("gate").style.display="none";
+  }else{
+    setTimeout(()=>document.getElementById("gate-input").focus(),100);
+  }
+})();
+</script>
+
+<!-- App -->
+<script src="js/app.js"></script>
+
+</body>
+</html>
