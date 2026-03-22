@@ -172,16 +172,19 @@ function calcEarnings(){
     const done=stepsData[item.id]||{};
     Object.values(done).forEach(v=>{if(v)cents+=Math.round(appConfig.cash_step*100);});
   });
-  // Grade cash - from year-submitted subjects
+  // Grade cash - from per-semester submitted subjects (simple average)
   Object.keys(submittedSubjects).forEach(key=>{
-    if(submittedSubjects[key]&&key.startsWith("year_")){
-      const subj=key.replace("year_","");
-      const subjItems=allItems().filter(i=>i.subject===subj);
-      const withR=subjItems.filter(i=>i.result!==undefined&&i.result!==null&&i.weight);
-      const tw=withR.reduce((s,i)=>s+(i.weight||0),0);
-      const ws=withR.reduce((s,i)=>s+(i.result*(i.weight||0)),0);
-      if(tw>0){const avg=ws/tw;cents+=gradeCash(pctToGrade(avg));}
-    }
+    if(!submittedSubjects[key])return;
+    // key format: "Subject|1" or "Subject|2"
+    if(!key.includes("|"))return;
+    const [subj,semStr]=key.split("|");
+    const sem=parseInt(semStr);
+    if(!sem)return;
+    const subjItems=allItems().filter(i=>i.subject===subj&&semForDate(i.dueDate)===sem);
+    const withR=subjItems.filter(i=>i.result!==undefined&&i.result!==null);
+    if(withR.length===0)return;
+    const avg=withR.reduce((s,i)=>s+i.result,0)/withR.length;
+    cents+=gradeCash(pctToGrade(avg));
   });
   return cents;
 }
@@ -440,98 +443,94 @@ function renderResults(){
   `;
   sumEl.style.display="block";
 
-  // Subject cards
-  const subjects=[...new Set(items.map(i=>i.subject))].sort();
+  const subjects=[...new Set(allItems().map(i=>i.subject))].sort();
   const cardsEl=document.getElementById("results-cards");
-
-  if(subjects.length===0){
-    cardsEl.innerHTML='<div class="no-results-empty">📭 No assessments for this period yet</div>';
-    return;
-  }
+  if(subjects.length===0){cardsEl.innerHTML='<div class="no-results-empty">📭 No assessments yet</div>';return;}
 
   cardsEl.innerHTML=subjects.map(subj=>{
-    // Items currently visible (filtered by sem)
-    const subjItems=items.filter(i=>i.subject===subj);
-    // ALL items for this subject across full year (for weight calc)
     const allSubjItems=allItems().filter(i=>i.subject===subj);
+    const subjItems=activeSem===0?allSubjItems:allSubjItems.filter(i=>semForDate(i.dueDate)===activeSem);
     const color=sc(subj);
+    const ex=!!resultsExpanded[subj];
 
-    // Year-level weight check
+    // Year weight check (for display only)
     const yearWeightSum=allSubjItems.reduce((s,i)=>s+(i.weight||0),0);
     const yearWeightOk=Math.abs(yearWeightSum-100)<0.1;
     const yearWeightWarn=yearWeightSum>0&&!yearWeightOk;
 
-    // Current view weighted average (items in this sem view that have results)
-    const withR=subjItems.filter(i=>i.result!==undefined&&i.result!==null&&i.weight);
-    const tw=withR.reduce((s,i)=>s+(i.weight||0),0);
-    const ws=withR.reduce((s,i)=>s+(i.result*(i.weight||0)),0);
+    // Weighted average for current view (for insight)
+    const withR=subjItems.filter(i=>i.result!==undefined&&i.result!==null);
+    const withRW=withR.filter(i=>i.weight);
+    const tw=withRW.reduce((s,i)=>s+(i.weight||0),0);
+    const ws=withRW.reduce((s,i)=>s+(i.result*(i.weight||0)),0);
+    const weightedAvg=tw>0?ws/tw:null;
 
-    // Year-level stats for insight
-    const allWithR=allSubjItems.filter(i=>i.result!==undefined&&i.result!==null&&i.weight);
-    const allTw=allWithR.reduce((s,i)=>s+(i.weight||0),0);
-    const allWs=allWithR.reduce((s,i)=>s+(i.result*(i.weight||0)),0);
-    const yearAvg=allTw>0?allWs/allTw:null;
+    // Simple average for cash/grade (no weighting needed)
+    const simpleAvg=withR.length>0?withR.reduce((s,i)=>s+i.result,0)/withR.length:null;
 
-    // Display average depends on view
-    const subjAvg=activeSem===0?yearAvg:(tw>0?allWs/allTw:null);
+    // Display avg - use weighted if available, else simple
+    const subjAvg=weightedAvg!==null?weightedAvg:simpleAvg;
     const subjGrade=subjAvg!==null?pctToGrade(subjAvg):null;
     const subjGC=gradeColor(subjGrade||"E");
 
-    // Remaining weight for insight
-    const remainingWeight=100-allTw;
-    const ex=!!resultsExpanded[subj];
-
-    // Submit state - year level
-    const subKey="year_"+subj;
-    const isSubmitted=!!submittedSubjects[subKey];
+    // Cash based on simple average per semester
     const cashA=Math.round(appConfig.cash_a);
     const cashB=Math.round(appConfig.cash_b);
 
-    // Cash earned if submitted
-    const subjCash=isSubmitted&&yearAvg!==null?gradeCash(pctToGrade(yearAvg)):0;
+    // Submit key - per semester
+    const subKey=activeSem===0?"overall_"+subj:submitKey(subj,activeSem);
+    const isSubmitted=activeSem!==0&&!!submittedSubjects[subKey];
 
-    // Weight bar based on year coverage
-    const coveragePct=Math.min(allTw,100);
+    // Cash earned if submitted this semester
+    const semCashGrade=simpleAvg!==null?pctToGrade(simpleAvg):null;
+    const subjCash=isSubmitted&&semCashGrade?gradeCash(semCashGrade):0;
 
-    // Insight - always year-level, forward looking
-    let insight="";
-    if(isSubmitted){
-      const g=yearAvg!==null?pctToGrade(yearAvg):null;
-      const earned=subjCash/100;
-      insight=earned>0?`🎉 Submitted! You earned $${earned.toFixed(0)} for your ${g} this year.`:"Submitted. No cash reward this year — aim for a B or A next year!";
-    } else if(yearAvg!==null&&remainingWeight>0.1){
-      // Still results to come
-      const neededForB=((appConfig.grade_b*100-allWs)/remainingWeight);
-      const neededForA=((appConfig.grade_a*100-allWs)/remainingWeight);
-      if(yearAvg>=appConfig.grade_a){
-        insight=`🌟 Tracking for an A (${yearAvg.toFixed(0)}%) — ${remainingWeight.toFixed(0)}% of marks still to come. Keep it up!`;
-      } else if(yearAvg>=appConfig.grade_b){
-        insight=neededForA<=100
-          ?`Tracking for a B (${yearAvg.toFixed(0)}%). Need ${neededForA.toFixed(0)}% average on remaining ${remainingWeight.toFixed(0)}% to reach an A ($${cashA}).`
-          :`Tracking for a B (${yearAvg.toFixed(0)}%) — an A is out of reach. Focus on securing the B ($${cashB}).`;
-      } else if(yearAvg>=appConfig.grade_c){
-        insight=neededForB<=100
-          ?`Tracking for a C (${yearAvg.toFixed(0)}%). Need ${neededForB.toFixed(0)}% on remaining ${remainingWeight.toFixed(0)}% to reach a B ($${cashB}).`
-          :`Tracking for a C — a B will be tough. Ask your teacher for feedback on where marks were lost.`;
-      } else {
-        insight=`Currently tracking for a ${pctToGrade(yearAvg)} (${yearAvg.toFixed(0)}%). Focus on understanding the core concepts. A B earns $${cashB}, an A earns $${cashA}.`;
-      }
-    } else if(yearAvg!==null&&remainingWeight<=0.1){
-      // All results in
-      const g=pctToGrade(yearAvg);
-      const earned=gradeCash(g)/100;
-      insight=earned>0
-        ?`All results in — final grade is ${g} (${yearAvg.toFixed(0)}%)! Submit to claim $${earned.toFixed(0)} 🎉`
-        :`All results in — final grade is ${g} (${yearAvg.toFixed(0)}%). Keep working hard next year!`;
-    } else {
-      insight=`Enter results as they come in. An A earns $${cashA}, a B earns $${cashB} at year end.`;
-    }
+    // Coverage for weight bar
+    const coveragePct=Math.min(tw,100);
 
-    // Meta line
+    // Meta
     const semWeightSum=subjItems.reduce((s,i)=>s+(i.weight||0),0);
     const metaWeight=activeSem===0
       ?`${yearWeightSum.toFixed(0)}% weighted${yearWeightOk?" ✓":yearWeightWarn?" ⚠️":""}`
       :`${semWeightSum.toFixed(0)}% of year`;
+
+    // Insight
+    let insight="";
+    if(activeSem===0){
+      // Overall - read only summary
+      const s1Items=allSubjItems.filter(i=>semForDate(i.dueDate)===1&&i.result!==undefined);
+      const s2Items=allSubjItems.filter(i=>semForDate(i.dueDate)===2&&i.result!==undefined);
+      const s1Avg=s1Items.length>0?s1Items.reduce((s,i)=>s+i.result,0)/s1Items.length:null;
+      const s2Avg=s2Items.length>0?s2Items.reduce((s,i)=>s+i.result,0)/s2Items.length:null;
+      const s1Key=submitKey(subj,1),s2Key=submitKey(subj,2);
+      const s1Sub=!!submittedSubjects[s1Key],s2Sub=!!submittedSubjects[s2Key];
+      const s1Cash=s1Sub&&s1Avg!==null?gradeCash(pctToGrade(s1Avg))/100:0;
+      const s2Cash=s2Sub&&s2Avg!==null?gradeCash(pctToGrade(s2Avg))/100:0;
+      const totalCash=s1Cash+s2Cash;
+      if(totalCash>0) insight=`🎉 $${totalCash.toFixed(0)} earned this year${s1Avg!==null?" · Sem 1: "+pctToGrade(s1Avg):""}${s2Avg!==null?" · Sem 2: "+pctToGrade(s2Avg):""}`;
+      else if(subjAvg!==null) insight=`Current average: ${subjAvg.toFixed(0)}% (${subjGrade}). Submit each semester to claim rewards.`;
+      else insight=`Enter results as they come in. An A earns $${cashA}, a B earns $${cashB} per semester.`;
+    } else if(isSubmitted){
+      const earned=subjCash/100;
+      insight=earned>0?`🎉 Submitted! You earned $${earned.toFixed(0)} for your ${semCashGrade} this semester.`:"Submitted. No cash reward — aim for a B or A next semester!";
+    } else if(simpleAvg!==null){
+      const remaining=subjItems.filter(i=>i.result===undefined||i.result===null).length;
+      const neededForB=((appConfig.grade_b*subjItems.length-withR.reduce((s,i)=>s+i.result,0))/Math.max(remaining,1));
+      const neededForA=((appConfig.grade_a*subjItems.length-withR.reduce((s,i)=>s+i.result,0))/Math.max(remaining,1));
+      if(simpleAvg>=appConfig.grade_a){
+        insight=remaining>0?`🌟 Tracking for an A (${simpleAvg.toFixed(0)}%) — ${remaining} result${remaining!==1?"s":""} still to come.`:`All results in — tracking for an A! Submit to claim $${cashA} 🎉`;
+      } else if(simpleAvg>=appConfig.grade_b){
+        insight=remaining>0
+          ?(neededForA<=100?`Tracking for a B (${simpleAvg.toFixed(0)}%). Need ${neededForA.toFixed(0)}% on remaining to reach an A ($${cashA}).`:`Tracking for a B (${simpleAvg.toFixed(0)}%) — submit to claim $${cashB}!`)
+          :`All results in — tracking for a B! Submit to claim $${cashB} 🎉`;
+      } else if(simpleAvg>=appConfig.grade_c){
+        insight=remaining>0&&neededForB<=100?`Tracking for a C (${simpleAvg.toFixed(0)}%). Need ${neededForB.toFixed(0)}% on remaining to reach a B ($${cashB}).`:`Tracking for a C — keep working hard!`;
+      } else {
+        insight=`Currently averaging ${simpleAvg.toFixed(0)}% (${pctToGrade(simpleAvg)}). A B earns $${cashB}, an A earns $${cashA}.`;
+      }
+    } else {
+      insight=`Enter results as they come in. An A earns $${cashA}, a B earns $${cashB} per semester.`;
+    }
 
     const rows=subjItems.map(item=>{
       const hasR=item.result!==undefined&&item.result!==null;
@@ -568,18 +567,16 @@ function renderResults(){
       </div>`;
     }).join("");
 
-    // Submit button - only on Overall view
+    // Submit button - Sem 1 and Sem 2 only, not Overall
     let submitBtn="";
-    if(activeSem===0){
+    if(activeSem!==0){
       if(isSubmitted){
-        submitBtn=`<button onclick="unlockSubject('year_${subj}',0)" style="width:100%;margin-top:10px;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">🔓 Unlock to edit results</button>`;
-      } else if(yearWeightOk&&allSubjItems.every(i=>i.result!==undefined)){
-        submitBtn=`<button onclick="submitSubjectYear('${subj}')" style="width:100%;margin-top:10px;min-height:48px;border-radius:12px;border:none;background:linear-gradient(135deg,#1A3A5C,#B8935A);color:#fff;font-size:15px;font-weight:800;cursor:pointer;font-family:'DM Sans',sans-serif">🎉 Submit & Claim $${(gradeCash(pctToGrade(yearAvg||0))/100).toFixed(0)}</button>`;
-      } else if(yearWeightOk){
+        submitBtn=`<button onclick="unlockSubject('${subKey}')" style="width:100%;margin-top:10px;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">🔓 Unlock to edit results</button>`;
+      } else if(withR.length>0&&subjItems.every(i=>i.result!==undefined&&i.result!==null)){
+        const cashAmt=gradeCash(semCashGrade||"E")/100;
+        submitBtn=`<button onclick="submitSubject('${subj}',${activeSem})" style="width:100%;margin-top:10px;min-height:48px;border-radius:12px;border:none;background:linear-gradient(135deg,#1A3A5C,#B8935A);color:#fff;font-size:15px;font-weight:800;cursor:pointer;font-family:'DM Sans',sans-serif">🎉 Submit Sem ${activeSem}${cashAmt>0?" & Claim $"+cashAmt.toFixed(0):""}</button>`;
+      } else if(withR.length>0){
         submitBtn=`<div style="margin-top:10px;padding:10px 14px;background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:10px;font-size:12px;color:var(--warn-text);font-weight:600">Enter all results to unlock Submit</div>`;
-      } else if(yearWeightSum>0){
-        submitBtn=`<div style="margin-top:10px;padding:10px 14px;background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:10px;font-size:12px;color:var(--warn-text);font-weight:600">Weights sum to ${yearWeightSum.toFixed(0)}% — must be 100% to submit.</div>
-        <button onclick="normaliseWeights('${subj}')" style="width:100%;margin-top:8px;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:transparent;color:var(--text-primary);font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">⚖️ Normalise weights to 100%</button>`;
       }
     }
 
