@@ -724,8 +724,9 @@ function loadConfigFromSheet(){
         });
         applyConfig(cfg);
         updateConfigInputs();
-        // Merge submitted state from sheet
-        Object.assign(submittedSubjects,submitted);
+        // The sheet is the source of truth for submitted subjects, so a reset there
+        // (new school year) also clears flags kept on each device.
+        submittedSubjects=submitted;
         sv("submitted-v1",submittedSubjects);
         updateEarningsDisplay(false);
         render();
