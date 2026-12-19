@@ -21,7 +21,7 @@
 
 // STUDENT: pick with ?s=abi (default) or ?s=eloise. Each student has her own sheet tab.
 const STUDENT=((new URLSearchParams(location.search).get("s"))||"abi").toLowerCase();
-const SHEET_GIDS={abi:"2102033985",eloise:"ELOISE_TAB_GID"}; // TODO: replace ELOISE_TAB_GID with the gid of Eloise's published tab
+const SHEET_GIDS={abi:"2102033985",eloise:"1927031101"}; // eloise-assessments tab
 const SHEET_BASE="https://docs.google.com/spreadsheets/d/e/2PACX-1vTqJSCWpSisRwqTr8r8ooCXlUWN6qFroFLAfvTQ9921lootR5WeczBGDHw_7N9ul2R3Y6HlXIC50nLz/pub";
 const DEFAULT_SHEET_URL=SHEET_BASE+"?gid="+(SHEET_GIDS[STUDENT]||SHEET_GIDS.abi)+"&single=true&output=csv";
 // TERMS: first day of each term, per year (from bggs.qld.edu.au/about/key-dates). Add a row each year.
